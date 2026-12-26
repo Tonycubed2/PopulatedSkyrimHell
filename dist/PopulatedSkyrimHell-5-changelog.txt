@@ -1,0 +1,9 @@
+Fixed bandits that never attacked the player: Merciless Archer, Bandit Loyal Archer, Bandit Lethal Archer, Bandit Missile Slinger and Bandit Graverobber.
+Town hunters, labourers, miners, merchants, travelers, veterans and refugees added by the mod are now unaggressive like the citizens, so they no longer attack on sight. They still defend themselves.
+The bandit squad's horses now run from fights instead of attacking.
+Scout Mage no longer has the dragon blood effect that filled the Papyrus log with "Failed to send event HeadBleed01" errors.
+The "50 Percent Less Npcs" MCM option now covers 631 NPCs. Before, it only removed 47. Existing saves may need a cell reset to show it.
+Added a patch for The Great Cities - Minor Cities and Towns, picked automatically in the installer. It fixes the broken navmesh links in Dawnstar, Morthal, Falkreath and Winterhold.
+The Dawnstar, Morthal and Drunken Huntsman navmeshes, plus 17 cells, now include the Unofficial Patch (USSEP) corrections instead of undoing them.
+Removed 10 leftover navmesh index entries and an unneeded navmesh edit in Morthal.
+Fixed 8 face files that pointed to textures from another plugin, and removed 824 unused face files.

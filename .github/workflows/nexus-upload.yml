@@ -1,0 +1,100 @@
+name: Upload to Nexus Mods
+
+# Runs by itself on a push to main that adds or changes a release 7z or the VERSION file: the version is read from
+# VERSION, the file is dist/PopulatedSkyrimHell-<version>.7z (built on Tony's PC, nothing is built here), and the changelog is
+# dist/PopulatedSkyrimHell-<version>-changelog.txt (one line per entry). Skipped when release v<version> already exists.
+# Manual fallback: Actions tab -> "Upload to Nexus Mods" -> Run workflow.
+#
+# Needs, in the "nexus" environment (Settings -> Environments -> nexus):
+#   secret   NEXUSMODS_API_KEY  - personal API key from nexusmods.com/settings/api-keys
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "dist/PopulatedSkyrimHell-*.7z"
+      - "VERSION"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version (e.g. 2): uploads dist/PopulatedSkyrimHell-<version>.7z; empty = the VERSION file"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    environment: nexus
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Version, changelog and settings
+        id: in
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IN_VERSION: ${{ inputs.version }}
+          HAS_KEY: ${{ secrets.NEXUSMODS_API_KEY != '' }}
+        run: |
+          version="$IN_VERSION"
+          if [ -z "$version" ]; then version="$(tr -d ' \r\n' < VERSION)"; fi
+          if [ -z "$version" ]; then echo "::error::No version (VERSION file is empty)"; exit 1; fi
+          log="dist/PopulatedSkyrimHell-$version-changelog.txt"
+          text=""; if [ -f "$log" ]; then text="$(tr -d '\r' < "$log")"; fi
+          skip=false
+          if [ "$HAS_KEY" != "true" ]; then
+            echo "::notice::Secret NEXUSMODS_API_KEY is not set in the nexus environment - not uploading"; skip=true
+          elif [ -z "$IN_VERSION" ] && gh release view "v$version" > /dev/null 2>&1; then
+            echo "v$version is already released - nothing to do"; skip=true
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          { echo "text<<CHANGELOG_EOF"; printf '%s\n' "$text"; echo "CHANGELOG_EOF"; } >> "$GITHUB_OUTPUT"
+
+      - name: Make sure the zip is there and complete
+        if: steps.in.outputs.skip != 'true'
+        env:
+          VERSION: ${{ steps.in.outputs.version }}
+        run: |
+          zip="dist/PopulatedSkyrimHell-$VERSION.7z"
+          if [ ! -f "$zip" ]; then echo "::error::$zip is not in the repository"; exit 1; fi
+          7z t "$zip"
+          for f in 'Data/Populated Skyrim Legendary.esp' 'Great Cities Patch/Populated Skyrim HELL - The Great Cities Patch.esp' fomod/ModuleConfig.xml; do
+            if ! 7z l -ba "$zip" "$f" | grep -qF "$f"; then echo "::error::MISSING $f in $zip - not uploading"; exit 1; fi
+          done
+          cp "$zip" PopulatedSkyrimHell.7z
+
+      - name: Upload to Nexus Mods
+        if: steps.in.outputs.skip != 'true'
+        uses: Nexus-Mods/upload-action@main
+        with:
+          api_key: ${{ secrets.NEXUSMODS_API_KEY }}
+          file_id: "3551326"
+          filename: PopulatedSkyrimHell.7z
+          display_name: Populated Skyrim HELL EDITION
+          version: ${{ steps.in.outputs.version }}
+          mod_id: "7318624277401"
+          changelog: ${{ steps.in.outputs.text }}
+          allow_mod_manager_download: "true"
+          update_mod_version: true
+
+      - name: Create the GitHub release
+        if: steps.in.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.in.outputs.version }}
+          NOTES: ${{ steps.in.outputs.text }}
+        run: |
+          tag="v$VERSION"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "Release $tag already exists, leaving it as it is"
+          else
+            printf '%s\n' "${NOTES:-PopulatedSkyrimHell $VERSION}" > notes.txt
+            gh release create "$tag" "dist/PopulatedSkyrimHell-$VERSION.7z" --target "$GITHUB_SHA" --title "PopulatedSkyrimHell $VERSION" --notes-file notes.txt
+          fi
